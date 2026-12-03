@@ -77,6 +77,9 @@ function dataOf(rest: string[]): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Where to knock: the address it listens on, or this computer when that is "everywhere" (0.0.0.0, ::) or unknown. */
+const reach = (host?: string) => (!host || host === '0.0.0.0' || host === '::' || host === '[::]' ? '127.0.0.1' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host);
+
 /** 0 = stopped (or wasn't running), 1 = couldn't. Only ever talks to 127.0.0.1 with the token from the data folder. */
 async function stop(dataDir: string): Promise<number> {
   const run = readRun(dataDir);
@@ -91,7 +94,7 @@ async function stop(dataDir: string): Promise<number> {
     return 0;
   }
   try {
-    const r = await fetch(`http://127.0.0.1:${run.port}/api/stop`, { method: 'POST', headers: { 'x-shelf-token': run.token }, signal: AbortSignal.timeout(5000) });
+    const r = await fetch(`http://${reach(run.host)}:${run.port}/api/stop`, { method: 'POST', headers: { 'x-shelf-token': run.token }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) {
       console.error(`Shelf answered ${r.status}: ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'refused'}`);
       return 1;

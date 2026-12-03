@@ -126,6 +126,8 @@ export function readShelfFile(file: string): ShelfSpec {
     if (typeof o.host !== 'string' || !o.host.trim()) throw new ShelfFileError(`${abs}: "host" must be an address such as "127.0.0.1" or "0.0.0.0"`);
     host = o.host.trim();
   }
+  // `./shelf.sh native FILE --host ADDR`: the address for this run only; the file is left as it is.
+  if (process.env.SHELF_HOST_OVERRIDE) host = process.env.SHELF_HOST_OVERRIDE.trim();
   let passkey: string | undefined;
   if (o.passkey !== undefined) {
     if (typeof o.passkey !== 'string') throw new ShelfFileError(`${abs}: "passkey" must be text`);

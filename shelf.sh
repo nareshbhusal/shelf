@@ -35,6 +35,8 @@
 #   ./shelf.sh check ~/mounted/shelf.json      checks the pieces (folders, mounts, data matches library, port)
 #   ./shelf.sh native ~/mounted/shelf.json     checks, then runs. Paths in the file may be absolute, ~/ or
 #                                              relative to the file. (Native only for now, not Docker.)
+#   ./shelf.sh native FILE --host 0.0.0.0      for this run only, listen on another address (the file isn't changed); also works
+#                                              without a file: ./shelf.sh native FOLDER --host 0.0.0.0
 #
 # Environment: SHELF_PORT, SHELF_DATA set defaults for the first instance.
 set -euo pipefail
@@ -352,6 +354,12 @@ cmd_native_file() {
 
 # Runs Shelf directly on this computer (no Docker).
 cmd_native() {
+  # --host ADDR: listen on that address for this run only (e.g. 0.0.0.0 to be reachable from the network); nothing is saved, a shelf file is left as it is.
+  local nargs=() skip=0 a
+  for a in "$@"; do if [ "$skip" = 1 ]; then export SHELF_HOST_OVERRIDE="$a"; skip=0; elif [ "$a" = --host ]; then skip=1; else nargs+=("$a"); fi; done
+  [ "$skip" = 0 ] || die "--host needs an address, such as 0.0.0.0"
+  set -- "${nargs[@]+"${nargs[@]}"}"
+  [ -z "${SHELF_HOST_OVERRIDE:-}" ] || say "(listening on ${SHELF_HOST_OVERRIDE} for this run only. Set a pass key if that is open to your network.)"
   local sf; if sf="$(find_shelf_file "$@")"; then
     local rest=() a; for a in "$@"; do [ "$(abspath "$a")" = "$sf" ] || rest+=("$a"); done
     cmd_native_file "$sf" "${rest[@]+"${rest[@]}"}"
