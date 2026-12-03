@@ -509,6 +509,21 @@ export function openSettings(opts) {
     h('div', { class: 'muted small' }, 'The backup is the whole database, for restoring this exact setup. The export is a readable JSON file of your tags, reading lists (in order), progress, programs, display settings and the book index. Books are identified by path and content fingerprint. PDF highlights, notes and drawings are not in it: they are inside the PDFs. EPUB highlights and notes are.'),
   );
 
+  // Shelf run without Docker: a way to end it without going back to the terminal it was started in. (Docker has ./shelf.sh stop.)
+  const stopBtn = info?.canStop
+    ? h('button', { class: 'btn', type: 'button', title: 'Shut this Shelf down. Start it again the way you started it.', onClick: async () => {
+        if (!(await confirmDialog('Stop Shelf? It stops serving every browser until you start it again from the computer it runs on.', { okLabel: 'Stop Shelf', danger: true }))) return;
+        try {
+          const r = await fetch('/api/stop', { method: 'POST', headers: { 'X-Shelf': 'stop' } });
+          if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) || {}).error || r.statusText);
+        } catch (e) {
+          toast(`Couldn't stop it: ${e.message}`, 'error');
+          return;
+        }
+        document.title = 'Shelf stopped';
+        document.body.replaceChildren(h('div', { style: { padding: '15vh 24px', textAlign: 'center', font: '16px/1.6 system-ui, sans-serif' } }, h('h2', null, 'Shelf has stopped'), h('p', { class: 'muted' }, 'Nothing is being served any more. Start it again from the computer it runs on, then reload this page.')));
+      } }, 'Stop Shelf')
+    : null;
   const maintenance = h(
     'section',
     { class: 'set-group' },
@@ -522,6 +537,7 @@ export function openSettings(opts) {
     info?.auth
       ? h('form', { method: 'post', action: '/logout', class: 'btn-row' }, h('button', { class: 'btn', type: 'submit', title: 'Forget the pass key in this browser' }, 'Lock Shelf (sign out)'))
       : null,
+    stopBtn ? h('div', { class: 'btn-row' }, stopBtn) : null,
   );
 
   // ---- the dialog: pages on the left (and a search), the chosen page on the right

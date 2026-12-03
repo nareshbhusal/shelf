@@ -23,7 +23,7 @@ function cookieOf(req: Request): string {
   }
   return '';
 }
-const authed = (req: Request) => !AUTH_ON || same(cookieOf(req), token);
+export const authed = (req: Request) => !AUTH_ON || same(cookieOf(req), token);
 
 // Wrong guesses: after 8 in ten minutes from one address, wait. Slows down guessing without any state on disk.
 const fails = new Map<string, number[]>();

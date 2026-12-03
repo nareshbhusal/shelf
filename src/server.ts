@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { DATA_DIR, HOST, HOST_LIBRARY, IN_DOCKER, LIBRARY_DIR, OPENER_SOCKET, PDFJS_DIR, PORT, READONLY, ROOT, SESSIONS_CMD, SHELF_NAME } from './config.js';
-import { AUTH_ON, authGate } from './auth.js';
+import { AUTH_ON, authGate, authed } from './auth.js';
+import { clearRun, tokenOk, writeRun } from './runfile.js';
 import { PeekError, peekPage, peekPages, peekText } from './peek.js';
 import { ensureThumb, forgetAllThumbs, forgetThumb, setThumb, spineColour } from './covers.js';
 import { db, type BookRow } from './db.js';
@@ -66,6 +67,21 @@ app.use((req, res, next) => {
     if (!ok) return res.status(403).json({ error: 'cross-origin request blocked' });
   }
   next();
+});
+
+// Stopping this instance without going to the terminal it runs in. Two ways in: the token from the marker
+// file in the data folder (`./shelf.sh stop`), or a signed-in browser pressing the button in Settings
+// (the custom header can't be sent by another site without the browser asking us first, and the
+// cross-origin check above refuses that). Inside Docker the container's restart policy would simply
+// start it again, so there it points at `./shelf.sh stop`.
+app.post('/api/stop', (req, res) => {
+  const byToken = tokenOk(DATA_DIR, String(req.headers['x-shelf-token'] ?? ''));
+  const byPage = req.headers['x-shelf'] === 'stop' && authed(req);
+  if (!byToken && !byPage) return res.status(authed(req) ? 403 : 401).json({ error: 'not allowed' });
+  if (IN_DOCKER) return res.status(409).json({ error: 'Shelf runs in Docker here; stop it with ./shelf.sh stop (on the computer that runs it).' });
+  console.log('shelf: stop requested' + (byToken ? ' (from the command line)' : ' (from the browser)'));
+  res.on('finish', () => setTimeout(shutdown, 50));
+  res.json({ ok: true });
 });
 
 authGate(app); // no-op unless a pass key is set; everything below needs the login
@@ -1766,6 +1782,7 @@ app.get('/api/info', async (_req, res) => {
     auth: AUTH_ON,
     libraryDir: LIBRARY_DIR,
     docker: IN_DOCKER,
+    canStop: !IN_DOCKER,
     opener: IN_DOCKER ? !!OPENER_SOCKET && (await helperAlive(OPENER_SOCKET)) : true,
     readOnly: READONLY,
     sessions: sessionsOn(),
@@ -1799,12 +1816,19 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`library: ${LIBRARY_DIR}`);
   if (AUTH_ON) console.log('pass key: required to open Shelf');
   else if (!/^(127\.|localhost$|::1$)/.test(HOST)) console.warn(`WARNING: listening on ${HOST} with no pass key: anyone who can reach this port can read your books. Set SHELF_PASSKEY (or "passkey" in the shelf file).`);
+  if (!IN_DOCKER) try {
+    const { other } = writeRun(DATA_DIR, { port: PORT, host: HOST, name: SHELF_NAME }); // not in Docker: there `docker stop` is the way, and a marker could outlive the container
+    if (other) console.warn(`WARNING: another Shelf (process ${other}) seems to be running on this data folder already.`);
+  } catch (e) {
+    console.warn(`shelf: couldn't write the run marker in the data folder (${(e as Error).message}); "stop" from the command line won't find this instance.`);
+  }
   startScan();
 });
 
 // `docker stop` sends SIGTERM; without a handler a container's main process ignores it and gets
 // killed after 10 seconds. Close cleanly so the database is flushed.
 function shutdown() {
+  clearRun(DATA_DIR);
   server.close();
   server.closeAllConnections();
   try {

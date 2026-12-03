@@ -1,8 +1,10 @@
 // Small command line for shelf files, used by shelf.sh:
 //   tsx src/shelfcli.ts check FILE
+//   tsx src/shelfcli.ts stop|status (FILE | --data DIR)
 //   tsx src/shelfcli.ts init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--require-mount DIR]...
 import fs from 'node:fs';
 import path from 'node:path';
+import { alive, clearRun, readRun, runPath } from './runfile.js';
 import { checkShelf, portBusy, printReport, readShelfFile, resolveIn, ShelfFileError } from './shelffile.js';
 
 const [, , cmd, ...args] = process.argv;
@@ -66,10 +68,66 @@ async function init(file: string, rest: string[]): Promise<number> {
   return check(abs);
 }
 
+/** Where the data folder is: a shelf file, or --data DIR. */
+function dataOf(rest: string[]): string {
+  if (rest[0] === '--data' && rest[1]) return path.resolve(rest[1]);
+  if (rest[0] && fs.existsSync(rest[0]) && fs.statSync(rest[0]).isFile()) return readShelfFile(path.resolve(rest[0])).data;
+  throw new ShelfFileError('which one? Give the shelf file, or --data DIR');
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 0 = stopped (or wasn't running), 1 = couldn't. Only ever talks to 127.0.0.1 with the token from the data folder. */
+async function stop(dataDir: string): Promise<number> {
+  const run = readRun(dataDir);
+  if (!run) {
+    console.log('Not running (no marker in the data folder).');
+    return 0;
+  }
+  if (!alive(run.pid)) {
+    clearRun(dataDir);
+    fs.rmSync(runPath(dataDir), { force: true });
+    console.log('Not running (it had been killed; removed its leftover marker).');
+    return 0;
+  }
+  try {
+    const r = await fetch(`http://127.0.0.1:${run.port}/api/stop`, { method: 'POST', headers: { 'x-shelf-token': run.token }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) {
+      console.error(`Shelf answered ${r.status}: ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? 'refused'}`);
+      return 1;
+    }
+  } catch (e) {
+    console.error(`Couldn't reach Shelf on port ${run.port} (${(e as Error).message}). Process ${run.pid} is alive; if it is stuck: kill ${run.pid}`);
+    return 1;
+  }
+  for (let i = 0; i < 100; i++) {
+    if (!alive(run.pid)) {
+      console.log(`Stopped${run.name ? ` '${run.name}'` : ''} (port ${run.port}).`);
+      return 0;
+    }
+    await sleep(100);
+  }
+  console.error(`Asked Shelf to stop, but process ${run.pid} is still there after 10 seconds.`);
+  return 1;
+}
+
+async function status(dataDir: string): Promise<number> {
+  const run = readRun(dataDir);
+  if (!run || !alive(run.pid)) {
+    console.log('Not running.');
+    return 1;
+  }
+  const up = Math.round((Date.now() - run.started) / 60000);
+  console.log(`Running${run.name ? ` '${run.name}'` : ''}: http://localhost:${run.port}  (process ${run.pid}, up ${up} min)`);
+  return 0;
+}
+
 try {
   if (cmd === 'check' && args[0]) process.exit(await check(args[0]));
+  if (cmd === 'stop') process.exit(await stop(dataOf(args)));
+  if (cmd === 'status') process.exit(await status(dataOf(args)));
   if (cmd === 'init' && args[0]) process.exit(await init(args[0], args.slice(1)));
-  console.error('usage: shelfcli check FILE | init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--require-mount DIR]');
+  console.error('usage: shelfcli check FILE | stop (FILE|--data DIR) | status (FILE|--data DIR) | init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--require-mount DIR]');
   process.exit(2);
 } catch (e) {
   console.error(`Error: ${(e as Error).message}`);

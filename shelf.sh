@@ -4,6 +4,8 @@
 #   ./shelf.sh start ~/Documents/Books         build, (re)start in Docker, remember the folder
 #   ./shelf.sh start                           same, with what it remembered
 #   ./shelf.sh stop | restart | logs | status
+#   ./shelf.sh stop FILE                       stops (or: status) a Shelf started from a shelf file, or with `native`, from any
+#                                              terminal; it finds it through a small marker in its data folder, nothing elsewhere
 #   ./shelf.sh clean                           remove leftover old images (never your data)
 #
 # Several libraries at once: give each its own --name. Everything is remembered per name.
@@ -234,10 +236,26 @@ cmd_start() {
   exit 1
 }
 
+# A Shelf started with `native` (no Docker) leaves a small marker in its data folder; stopping it means asking it, over localhost,
+# with the token inside that marker. `stop FILE` does the same for an instance started from a shelf file.
+native_marker() { [ -f "$DATA/shelf.run" ]; }
 cmd_stop() {
-  parse "$@"; need_docker
+  local sf; if sf="$(find_shelf_file "$@")"; then need_node; exec node_modules/.bin/tsx src/shelfcli.ts stop "$sf"; fi
+  parse "$@"
+  if native_marker; then need_node; exec node_modules/.bin/tsx src/shelfcli.ts stop --data "$DATA"; fi
+  (need_docker) >/dev/null 2>&1 || { not_found; return 0; }
+  need_docker
   stop_opener
-  if container_exists; then "${D[@]}" stop "$(container)" >/dev/null && say "Stopped '$NAME'."; else say "'$NAME' isn't running."; fi
+  if container_exists; then "${D[@]}" stop "$(container)" >/dev/null && say "Stopped '$NAME'."; else not_found; fi
+}
+
+# Says what was looked at, so a miss can be told apart from a Shelf that simply doesn't leave a marker (one started before this version).
+not_found() {
+  say "No running '$NAME' found: no $DATA/shelf.run, and no Docker container."
+  if port_in_use "$PORT"; then
+    say "Something is listening on port $PORT, though. If that is Shelf, it was started by an older version (no marker): stop it once with Ctrl+C in its terminal,"
+    say "start it again, and from then on this command works. If its data folder isn't $DATA, give the right one with --data."
+  fi
 }
 
 cmd_restart() {
@@ -251,7 +269,11 @@ cmd_restart() {
 cmd_logs() { parse "$@"; need_docker; container_exists || die "no such instance yet"; "${D[@]}" logs -f --tail 100 "$(container)"; }
 
 cmd_status() {
-  parse "$@"; need_docker
+  local sf; if sf="$(find_shelf_file "$@")"; then need_node; exec node_modules/.bin/tsx src/shelfcli.ts status "$sf"; fi
+  parse "$@"
+  if native_marker; then need_node; exec node_modules/.bin/tsx src/shelfcli.ts status --data "$DATA"; fi
+  (need_docker) >/dev/null 2>&1 || { not_found; return 0; }
+  need_docker
   if container_running; then say "'$NAME' running: http://localhost:$PORT   books: ${LIB:-?}   data: $DATA"
   elif container_exists; then say "'$NAME' is stopped. Start it with: ./shelf.sh start --name $NAME"
   else say "'$NAME' hasn't been created. Run: ./shelf.sh start ~/path/to/books --name $NAME"; fi
@@ -369,5 +391,5 @@ case "$cmd" in
   init)    cmd_init "$@" ;;
   forget)  cmd_forget "$@" ;;
   clean)   cmd_clean ;;
-  *)       sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)       sed -n '2,/^[^#]/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
 esac
