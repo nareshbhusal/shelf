@@ -1,4 +1,4 @@
-import { settings } from './settings.js';
+import { effectOn } from './settings.js';
 
 // Covers lean a few degrees toward the pointer, with a patch of light that follows it. Pure decoration: nothing
 // is stored and nothing changes in a book. Off with a setting, with "reduce motion", on touch screens and in the list layout.
@@ -24,7 +24,7 @@ function release() {
 
 export function startTilt() {
   document.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'mouse' || !settings.cardTilt || calm.matches || !fine.matches) return release();
+    if (e.pointerType !== 'mouse' || !effectOn('cardTilt') || calm.matches || !fine.matches) return release();
     const wrap = e.target instanceof Element ? e.target.closest('.book-stage, .series-stack') : null;
     if (!wrap || wrap.closest('.view-list')) return release();
     if (current && current !== wrap) release();
@@ -57,7 +57,7 @@ export function startTilt() {
       wrap.style.setProperty('--vy', `${(50 - 150 * curve(oy)).toFixed(1)}%`);
       // Light on a matte cover is not a hotspot: the side turning away from you goes a little darker, the side coming forward a little lighter.
       const set = (name, v) => wrap.style.setProperty(name, v.toFixed(3));
-      if (settings.cardShade) {
+      if (effectOn('cardShade')) {
       set('--dr', Math.max(ox, 0) * 0.2); set('--dl', Math.max(-ox, 0) * 0.2);
       set('--db', Math.max(oy, 0) * 0.18); set('--dt', Math.max(-oy, 0) * 0.18);
       set('--ll', Math.max(ox, 0) * 0.08); set('--lr', Math.max(-ox, 0) * 0.08);

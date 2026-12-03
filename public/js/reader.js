@@ -3,7 +3,7 @@ import { createAnnotations } from './annotations.js';
 import { bookName, onSettings, openSettings, pageAnim, setSetting, settings } from './settings.js';
 import { MARGIN, clothOf } from './bookdecor.js';
 import { RENDER_V, h, hashFor, icon, clamp, dirSegments, goBack } from './util.js';
-import { appName } from './store.js';
+import { appName, canWrite } from './store.js';
 import { openFileInfo } from './fileinfo.js';
 import { openWithMenu } from './openwith.js';
 import { epubImpl } from './epubreader.js';
@@ -134,7 +134,7 @@ export async function createReader(bookId, { page: startPage = 0, frac: startFra
     ann ? h('span', { class: 'bar-sep' }) : null,
     ann ? ann.toolbar : null,
     h('span', { class: 'bar-sep' }),
-    h('button', { class: 'icon-btn', title: 'Open this book in one of your programs, at this page', onClick: (e) => { const n = isEpub ? (estPages ? estPage() : 0) : parseInt(pageInput.value, 10); openWithMenu(e.currentTarget, { bookIds: [book.id], ...(n > 0 ? { page: n } : {}) }, 1); } }, icon('external', 18)),
+    !canWrite() ? null : h('button', { class: 'icon-btn', title: 'Open this book in one of your programs, at this page', onClick: (e) => { const n = isEpub ? (estPages ? estPage() : 0) : parseInt(pageInput.value, 10); openWithMenu(e.currentTarget, { bookIds: [book.id], ...(n > 0 ? { page: n } : {}) }, 1); } }, icon('external', 18)),
     search ? search.button : null,
     bookmarks.button,
     h('button', { class: 'icon-btn', title: 'File info (I)', onClick: () => openFileInfo(book, ann, { coverFromPage }) }, icon('info', 18)),

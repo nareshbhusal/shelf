@@ -1,6 +1,6 @@
 import { api } from './api.js';
 import { openReadersManager } from './readers.js';
-import { store } from './store.js';
+import { canWrite, store } from './store.js';
 import { popMenu, toast } from './ui.js';
 
 /** target is { bookIds: [...] } or { listId }. */
@@ -32,5 +32,6 @@ export function readerMenuItems(target, count) {
 }
 
 export function openWithMenu(anchor, target, count) {
+  if (!canWrite()) return toast('Programs open on the computer Shelf runs on, so only from that computer.', 'error');
   popMenu(anchor, [...readerMenuItems(target, count), '-', { label: 'Manage programs…', onClick: () => openReadersManager(scopeOf(target)) }]);
 }

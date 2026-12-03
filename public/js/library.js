@@ -6,7 +6,7 @@ import { openRename } from './rename.js';
 import { renameFolder, trashBooks, trashFolder } from './trash.js';
 import { addToList, carryBooks, dragHasBooks, listAdder, readDrop } from './listadd.js';
 import { copyList, linkBar, openListInViewer, openSessionPicker, viewerItems, viewerName } from './sessions.js';
-import { bookName, onSettings, setSetting, settings, SORTS } from './settings.js';
+import { bookName, effectOn, onSettings, setSetting, settings, SORTS } from './settings.js';
 
 const newSeed = () => Math.floor(Math.random() * 2 ** 31) + 1;
 /** The order for Random lives in the settings, so it stays put through filters, opening a book and coming back, and reloads. */
@@ -14,7 +14,7 @@ const shuffleSeed = () => {
   if (!settings.shuffleSeed) setSetting('shuffleSeed', newSeed());
   return settings.shuffleSeed;
 };
-import { booksChanged, events, refreshMeta, store, subscribe, tagById } from './store.js';
+import { booksChanged, canWrite, events, refreshMeta, store, subscribe, tagById } from './store.js';
 import { askText, confirmDialog, popMenu, toast } from './ui.js';
 import { ago, dirSegments, fmtBytes, h, hashFor, hueOf, icon, initials, plural, progressFraction } from './util.js';
 
@@ -45,7 +45,7 @@ const bookBody = (book, body) => {
   const style = bulkStyle(book) + (known ? `; --spine: ${known}` : '');
   const stage = h('div', { class: 'book-stage', style }, h('div', { class: 'book3d' }, body, ...['right', 'top', 'bottom', 'left'].map((side) => h('i', { class: `face ${side}`, 'aria-hidden': 'true' }))));
   const img = body.querySelector('img');
-  if (!known && img && settings.pageEdge && settings.spineColour) img.addEventListener('load', () => spineColour(img, stage, book.fingerprint), { once: true });
+  if (!known && img && effectOn('pageEdge') && effectOn('spineColour')) img.addEventListener('load', () => spineColour(img, stage, book.fingerprint), { once: true });
   farBooks.observe(stage);
   return stage;
 };
@@ -433,7 +433,7 @@ export function createLibraryView(route) {
       toast(`Could not rebuild the cover: ${e.message}`);
     }
   };
-  const canRename = () => !store.info?.readOnly;
+  const canRename = () => !store.info?.readOnly && canWrite();
   const afterRename = () => {
     selected.clear();
     syncSelection();

@@ -1,7 +1,7 @@
 // Small command line for shelf files, used by shelf.sh:
 //   tsx src/shelfcli.ts check FILE
 //   tsx src/shelfcli.ts stop|status (FILE | --data DIR)
-//   tsx src/shelfcli.ts init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--require-mount DIR]...
+//   tsx src/shelfcli.ts init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--remote-write] [--require-mount DIR]...
 import fs from 'node:fs';
 import path from 'node:path';
 import { alive, clearRun, readRun, runPath } from './runfile.js';
@@ -53,6 +53,7 @@ async function init(file: string, rest: string[]): Promise<number> {
     else if (k === '--host') o.host = v();
     else if (k === '--passkey') o.passkey = v();
     else if (k === '--readonly') o.readonly = true;
+    else if (k === '--remote-write') o.remoteWrite = true;
     else if (k === '--ignore') ignore.push(v());
     else if (k === '--sessions') o.sessions = v();
     else if (k === '--require-mount') mounts.push(resolveIn(process.cwd(), v()));
@@ -62,7 +63,7 @@ async function init(file: string, rest: string[]): Promise<number> {
   o.data ??= 'shelf-data';
   if (mounts.length) o.requireMount = mounts;
   if (ignore.length) o.ignore = ignore;
-  const ordered = Object.fromEntries(['name', 'library', 'data', 'port', 'host', 'passkey', 'readonly', 'requireMount', 'ignore', 'sessions'].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  const ordered = Object.fromEntries(['name', 'library', 'data', 'port', 'host', 'passkey', 'readonly', 'remoteWrite', 'requireMount', 'ignore', 'sessions'].filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
   fs.writeFileSync(abs, JSON.stringify(ordered, null, 2) + '\n', { flag: 'wx' });
   console.log(`Wrote ${abs}:\n${fs.readFileSync(abs, 'utf8')}`);
   return check(abs);
@@ -130,7 +131,7 @@ try {
   if (cmd === 'stop') process.exit(await stop(dataOf(args)));
   if (cmd === 'status') process.exit(await status(dataOf(args)));
   if (cmd === 'init' && args[0]) process.exit(await init(args[0], args.slice(1)));
-  console.error('usage: shelfcli check FILE | stop (FILE|--data DIR) | status (FILE|--data DIR) | init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--require-mount DIR]');
+  console.error('usage: shelfcli check FILE | stop (FILE|--data DIR) | status (FILE|--data DIR) | init FILE --library DIR [--data DIR] [--port N] [--name TEXT] [--host ADDR] [--passkey KEY] [--readonly] [--remote-write] [--require-mount DIR]');
   process.exit(2);
 } catch (e) {
   console.error(`Error: ${(e as Error).message}`);

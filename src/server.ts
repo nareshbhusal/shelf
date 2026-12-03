@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { DATA_DIR, HOST, HOST_LIBRARY, IN_DOCKER, LIBRARY_DIR, OPENER_SOCKET, PDFJS_DIR, PORT, READONLY, ROOT, SESSIONS_CMD, SHELF_NAME } from './config.js';
 import { AUTH_ON, authGate, authed } from './auth.js';
 import { clearRun, tokenOk, writeRun } from './runfile.js';
+import { mayWrite, needsWrite } from './remote.js';
 import { PeekError, peekPage, peekPages, peekText } from './peek.js';
 import { ensureThumb, forgetAllThumbs, forgetThumb, setThumb, spineColour } from './covers.js';
 import { db, type BookRow } from './db.js';
@@ -78,6 +79,7 @@ app.post('/api/stop', (req, res) => {
   const byToken = tokenOk(DATA_DIR, String(req.headers['x-shelf-token'] ?? ''));
   const byPage = req.headers['x-shelf'] === 'stop' && authed(req);
   if (!byToken && !byPage) return res.status(authed(req) ? 403 : 401).json({ error: 'not allowed' });
+  if (byPage && !mayWrite(req)) return res.status(403).json({ error: 'Only the computer Shelf runs on may stop it.', code: 'remote-write' });
   if (IN_DOCKER) return res.status(409).json({ error: 'Shelf runs in Docker here; stop it with ./shelf.sh stop (on the computer that runs it).' });
   console.log('shelf: stop requested' + (byToken ? ' (from the command line)' : ' (from the browser)'));
   res.on('finish', () => setTimeout(shutdown, 50));
@@ -85,6 +87,12 @@ app.post('/api/stop', (req, res) => {
 });
 
 authGate(app); // no-op unless a pass key is set; everything below needs the login
+
+// File changes and actions on this computer: only from this computer unless "remoteWrite" is on (see remote.ts).
+app.use('/api', (req, res, next) => {
+  if (!needsWrite(req.method, req.path) || mayWrite(req)) return next();
+  res.status(403).json({ error: 'Only the computer Shelf runs on may do that (renaming, moving, trashing, opening programs). Switch on "remoteWrite" to allow other devices.', code: 'remote-write' });
+});
 
 // ---------- helpers ----------
 
@@ -1773,7 +1781,7 @@ app.post('/api/missing/:id/merge', async (req, res) => {
 });
 app.post('/api/purge-missing', async (req, res) => res.json({ removed: await purgeMissing(Array.isArray(req.body?.ids) ? intArray(req.body.ids) : undefined) }));
 
-app.get('/api/info', async (_req, res) => {
+app.get('/api/info', async (req, res) => {
   const counts = db
     .prepare(`SELECT format, COUNT(*) AS n FROM books WHERE missing = 0 GROUP BY format`)
     .all() as Array<{ format: string; n: number }>;
@@ -1783,6 +1791,7 @@ app.get('/api/info', async (_req, res) => {
     libraryDir: LIBRARY_DIR,
     docker: IN_DOCKER,
     canStop: !IN_DOCKER,
+    canWrite: mayWrite(req),
     opener: IN_DOCKER ? !!OPENER_SOCKET && (await helperAlive(OPENER_SOCKET)) : true,
     readOnly: READONLY,
     sessions: sessionsOn(),

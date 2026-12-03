@@ -64,6 +64,7 @@ const SCHEMA = [
     // (page edges and shadows cost the most while scrolling; tilt and shading only work while the pointer is on a book).
     group: 'Card effects',
     items: [
+      { key: 'lightCards', label: 'Simple cards (no 3D edges, tilt, blur or motion): easier on a phone or tablet. Only on this device', type: 'select', options: [['auto', 'Automatic: on for touch screens'], ['on', 'Always'], ['off', 'Never']], default: 'auto', local: true },
       { key: 'pageEdge', label: 'Books as solids: page edges, spine, thickness (heaviest)', type: 'checkbox', default: true },
       { key: 'spineColour', label: 'Spine takes the cover\'s colour', type: 'checkbox', default: true },
       { key: 'cardTilt', label: 'Tilt covers toward the pointer', type: 'checkbox', default: true },
@@ -127,6 +128,8 @@ const SCHEMA = [
 ];
 
 const KEY = 'shelf.settings.v1';
+/** Options that belong to one device (this phone's choice of simple cards, say): kept in this browser, never sent to the shelf. */
+const LOCAL = new Set(SCHEMA.flatMap((g) => g.items).filter((it) => it.local).map((it) => it.key));
 export const settings = {};
 for (const g of SCHEMA) for (const it of g.items) settings[it.key] = it.default;
 settings.shuffleSeed = 0; // the order "Random" uses; kept (and synced) so browsing around doesn't reshuffle, replaced only by Shuffle
@@ -197,7 +200,7 @@ export async function syncSettings() {
     listeners.forEach((f) => f('*'));
   } else {
     const changed = {};
-    for (const g of SCHEMA) for (const it of g.items) if (settings[it.key] !== it.default) changed[it.key] = settings[it.key];
+    for (const g of SCHEMA) for (const it of g.items) if (!LOCAL.has(it.key) && settings[it.key] !== it.default) changed[it.key] = settings[it.key];
     if (Object.keys(changed).length) api.patch('/settings', changed).catch(() => {});
   }
 }
@@ -205,12 +208,17 @@ export async function syncSettings() {
 export function setSetting(key, value) {
   settings[key] = value;
   cache();
-  pending[key] = value;
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(flushSettings, 400);
+  if (!LOCAL.has(key)) {
+    pending[key] = value;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSettings, 400);
+  }
   applySettings();
   listeners.forEach((f) => f(key));
 }
+
+/** Is a card effect actually drawn right now (chosen, and not switched off by simple cards)? */
+export const effectOn = (key) => document.documentElement.dataset[key] === '1';
 
 export function applySettings() {
   const root = document.documentElement;
@@ -219,9 +227,12 @@ export function applySettings() {
   root.dataset.coverFit = s.coverFit;
   root.dataset.readerBg = s.readerBg;
   for (const k of CARD_PARTS) root.dataset[k] = s[k] = cardPart(k, s[k]);
-  root.dataset.pageEdge = s.pageEdge ? '1' : '0';
-  root.dataset.cardTilt = s.cardTilt ? '1' : '0';
-  for (const k of ['spineColour', 'cardShade', 'coverShadow', 'badgeBlur', 'ribbonShadow', 'cardMotion', 'flipPeek', 'flipButton']) root.dataset[k] = s[k] ? '1' : '0';
+  // Simple cards: the heavy card effects are switched off for drawing, without touching what was chosen for them
+  // (so a phone can be light while the same shelf on a computer keeps all of them).
+  const lite = s.lightCards === 'on' || (s.lightCards !== 'off' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  root.dataset.lite = lite ? '1' : '0';
+  for (const k of ['pageEdge', 'cardTilt', 'spineColour', 'cardShade', 'badgeBlur', 'ribbonShadow', 'cardMotion']) root.dataset[k] = !lite && s[k] ? '1' : '0';
+  for (const k of ['coverShadow', 'flipPeek', 'flipButton']) root.dataset[k] = s[k] ? '1' : '0';
   root.dataset.progressStyle = s.progressStyle;
   root.dataset.showFolios = s.showFolios ? '1' : '0';
   root.dataset.readerProgress = s.readerProgress ? '1' : '0';
@@ -329,7 +340,7 @@ const TABS = [
   { id: 'cards', name: 'Cards', words: 'covers grid list size gap badge progress ribbon shadow tilt', parts: [
     ['Layout', ['view', 'cardWidth', 'cardGap', 'coverFit', 'coverRatio', 'titleLines']],
     ['What a card shows', ['showAuthor', 'showFormat', 'showPages', 'showTags', 'progressStyle', 'showProgress']],
-    ['Effects', ['pageEdge', 'spineColour', 'cardTilt', 'cardShade', 'coverShadow', 'badgeBlur', 'ribbonShadow', 'cardMotion'], 'Each one draws something extra on every card. If a big library scrolls slowly, turn off what you can live without: page edges and shadows cost the most.'],
+    ['Effects', ['lightCards', 'pageEdge', 'spineColour', 'cardTilt', 'cardShade', 'coverShadow', 'badgeBlur', 'ribbonShadow', 'cardMotion'], 'Each one draws something extra on every card. If a big library scrolls slowly, turn off what you can live without: page edges and shadows cost the most.'],
   ] },
   { id: 'flip', name: 'Flip-through', words: 'viewer leaf book page turn speed dim space', parts: [
     ['', ['flipPeek', 'flipButton', 'flipSpace', 'flipDim', 'flipSpeed']],
@@ -510,7 +521,7 @@ export function openSettings(opts) {
   );
 
   // Shelf run without Docker: a way to end it without going back to the terminal it was started in. (Docker has ./shelf.sh stop.)
-  const stopBtn = info?.canStop
+  const stopBtn = info?.canStop && info?.canWrite !== false
     ? h('button', { class: 'btn', type: 'button', title: 'Shut this Shelf down. Start it again the way you started it.', onClick: async () => {
         if (!(await confirmDialog('Stop Shelf? It stops serving every browser until you start it again from the computer it runs on.', { okLabel: 'Stop Shelf', danger: true }))) return;
         try {
@@ -544,7 +555,8 @@ export function openSettings(opts) {
   const items = new Map(SCHEMA.flatMap((g) => g.items).filter((it) => !it.hidden).map((it) => [it.key, it]));
   const placed = new Set(TABS.flatMap((t) => (t.parts ?? []).flatMap((p) => p[1])));
   const look = TABS.find((t) => t.id === 'look');
-  const tabs = only ? TABS.filter((t) => only.includes(t.id)) : TABS;
+  // the programs page acts on the computer Shelf runs on, so another device doesn't get it
+  const tabs = TABS.filter((t) => (!only || only.includes(t.id)) && !(t.id === 'programs' && info?.canWrite === false));
   let cur = tabs.some((t) => t.id === lastTab) ? lastTab : tabs[0].id;
   for (const k of items.keys()) if (!placed.has(k)) look.parts.push(['More', [k]]);
   const same = (it) => String(settings[it.key]) === String(it.default);

@@ -969,3 +969,54 @@ html[data-flip-peek="0"] .flipbtn, html[data-flip-button="0"] .flipbtn, .view-li
 .bm-edit { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; }
 .bm-empty { padding: 8px; opacity: .75; line-height: 1.4; }
 .bm-note { padding: 6px 8px 2px; font-size: .72rem; opacity: .55; }
+
+/* ---------- phones ---------- */
+/* The rules above already give a one-column layout and a sliding sidebar below 820px. These are for what still doesn't fit at phone width (about 360-430px). */
+@media (max-width: 680px) {
+  .library { padding: 10px 10px 80px; }
+  .lib-head { gap: 8px; margin-bottom: 12px; }
+  .lib-title h1 { font-size: 1.6rem; }
+  .crumbs { font-size: 1.1rem; }
+  /* sort, order, view: wrap onto a second line instead of running past the screen */
+  .lib-controls { flex-wrap: wrap; width: 100%; gap: 6px 8px; }
+  .lib-controls select { min-width: 0; max-width: 100%; }
+  .lib-controls > * { min-width: 0; }
+  .filter-bar { gap: 6px; }
+  .sel-bar { flex-wrap: wrap; }
+
+  /* series page: the button row and the numbers/progress stack instead of sitting side by side */
+  .series-panel { flex-wrap: wrap; padding: 10px 12px; gap: 10px; }
+  .series-panel .btn { padding: 8px 14px; }
+  .series-info { flex: 1 1 100%; order: 3; min-width: 0; }
+
+  /* dialogs: nearly full width, high up, with room for a thumb */
+  .backdrop { padding: 10px 8px 8px; }
+  .modal, .modal.wide, .modal.settings-dlg { width: 100%; }
+  .modal-head { padding: 12px 12px 4px; }
+  .modal-body { padding: 8px 12px 12px; }
+  .modal-foot { flex-wrap: wrap; }
+  .set-wrap { height: calc(100dvh - 110px); }
+  .set-pane { padding: 4px 12px 22px; }
+  /* an option: its name on top, its control under it (checkboxes stay beside their name) */
+  .set-row:not(.stacked):has(.set-ctl :is(select, input[type="range"], input[type="text"], input[type="number"], .range-wrap)) { flex-direction: column; align-items: stretch; gap: 4px; }
+  .set-row .set-ctl { max-width: 100%; }
+  .set-row .range-wrap { width: 100%; }
+  .set-row .range-wrap input { flex: 1; width: auto; min-width: 0; }
+  .set-row select { width: 100%; }
+
+  /* the reader's toolbar: one scrolling row, no title, nothing wraps or is cut off */
+  .reader-bar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; gap: 2px; padding: 6px 8px; }
+  .reader-bar::-webkit-scrollbar { display: none; }
+  .reader-bar > * { flex: none; }
+  .reader-bar .reader-title { display: none; }
+  .reader-bar .epub-where, .reader-bar [title^="Open this book"] { display: none; }
+  .reader-bar .bar-sep { display: none; }
+  .reader-bar .icon-btn { min-width: 32px; min-height: 36px; padding-left: 4px; padding-right: 4px; justify-content: center; }
+  .reader-bar .reader-page { gap: 3px; font-size: .9rem; }
+  .page-input { width: 42px; padding: 3px 2px; }
+  .search-panel { right: 8px; left: 8px; width: auto; }
+}
+
+/* Simple cards (touch screens, or chosen): drop the costly blur on bars too */
+html[data-lite="1"] .reader-bar, html[data-lite="1"] .topbar { backdrop-filter: none; background: var(--bg2); }
+html[data-lite="1"] .card, html[data-lite="1"] .cover-wrap { will-change: auto; }

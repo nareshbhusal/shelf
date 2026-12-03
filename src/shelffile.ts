@@ -31,6 +31,7 @@ export interface ShelfSpec {
   host?: string; // address to listen on; default 127.0.0.1 (this computer only)
   passkey?: string; // optional pass key for the login page
   readonly: boolean;
+  remoteWrite: boolean; // other devices may change files and act on this computer (default: only this computer may)
   requireMount: string[]; // absolute
   /** Folders the scan skips: a bare name (any folder with that name) or a library-relative path. See ignoreRules(). */
   ignore: string[];
@@ -52,7 +53,7 @@ export interface Report {
   info: string[];
 }
 
-const KNOWN = new Set(['name', 'library', 'data', 'port', 'host', 'passkey', 'readonly', 'requireMount', 'ignore', 'sessions']);
+const KNOWN = new Set(['name', 'library', 'data', 'port', 'host', 'passkey', 'readonly', 'remoteWrite', 'requireMount', 'ignore', 'sessions']);
 const BOOK_EXT = new Set(['.pdf', '.epub', '.cbz', '.zip']);
 
 const expandHome = (p: string) => (p === '~' ? os.homedir() : p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
@@ -134,6 +135,7 @@ export function readShelfFile(file: string): ShelfSpec {
     passkey = o.passkey || undefined;
   }
   if (o.readonly !== undefined && typeof o.readonly !== 'boolean') throw new ShelfFileError(`${abs}: "readonly" must be true or false`);
+  if (o.remoteWrite !== undefined && typeof o.remoteWrite !== 'boolean') throw new ShelfFileError(`${abs}: "remoteWrite" must be true or false`);
   let mounts: string[] = [];
   if (o.requireMount !== undefined) {
     const v = o.requireMount;
@@ -171,6 +173,7 @@ export function readShelfFile(file: string): ShelfSpec {
     host,
     passkey,
     readonly: o.readonly === true,
+    remoteWrite: o.remoteWrite === true,
     requireMount: mounts,
     ignore,
     sessions,

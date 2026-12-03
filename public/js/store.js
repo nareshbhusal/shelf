@@ -120,3 +120,6 @@ export async function runScan({ full = false, quiet = false } = {}) {
   emit();
   watchScan();
 }
+
+/** May this device change files and act on the computer Shelf runs on (rename, move, trash, open programs, stop)? Decided by the server, per device. */
+export const canWrite = () => store.info?.canWrite !== false;

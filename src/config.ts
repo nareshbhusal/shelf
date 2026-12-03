@@ -61,6 +61,13 @@ export const HOST_LIBRARY = process.env.SHELF_HOST_LIBRARY ?? '';
 // SHELF_READONLY=1 turns even that off: books are then strictly read-only (annotations still display).
 export const READONLY = spec ? spec.readonly : process.env.SHELF_READONLY === '1';
 
+/**
+ * Other devices (a phone on your network) may change files (rename, move, trash) and act on this computer (open programs,
+ * stop Shelf) only when this is on. Everything else (tags, lists, progress, annotations, settings) is open to them.
+ * Shelf file "remoteWrite"; SHELF_REMOTE_WRITE=1 or 0 overrides it for one run.
+ */
+export const REMOTE_WRITE = process.env.SHELF_REMOTE_WRITE === '1' ? true : process.env.SHELF_REMOTE_WRITE === '0' ? false : !!spec?.remoteWrite;
+
 // Localhost only unless told otherwise. If you open it to your network (HOST=0.0.0.0), set a pass key.
 export const PORT = spec?.port ?? Number(process.env.PORT ?? 4321);
 export const HOST = process.env.SHELF_HOST_OVERRIDE?.trim() || (spec?.host ?? process.env.HOST ?? '127.0.0.1');
