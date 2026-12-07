@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { TMP_DIR } from './config.js';
 
 /**
@@ -49,24 +50,24 @@ export interface CommandInfo {
   takesMany: boolean; // contains {files} or {files:...}
 }
 
-const SINGLE = /\{(file|dir|name|page|page0)\}/;
+const SINGLE = /\{(file|dir|name|uri|page|page0)\}/;
 const EACH = /^\{files:(.+)\}$/s; // one argument per book, built from the text after "files:"
 
 /** Validates a command template. Throws a readable Error. */
 export function parseTemplate(template: string): CommandInfo {
   const tokens = splitCommand(template);
   if (!tokens.length) throw new Error('the command is empty');
-  if (/\{(file|files|dir|name|page|page0)[}:]/.test(tokens[0])) throw new Error('the program itself cannot be {file}; put the program name first');
+  if (/\{(file|files|dir|name|uri|page|page0)[}:]/.test(tokens[0])) throw new Error('the program itself cannot be {file}; put the program name first');
   for (const t of tokens) {
     if (t.includes('{files') && t !== '{files}' && !EACH.test(t)) throw new Error('{files} must stand alone as its own argument, or be written {files:TEXT} (for example {files:{file}#{page}})');
     const m = EACH.exec(t);
-    if (m && !/\{(file|name|dir)\}/.test(m[1])) throw new Error('{files:TEXT} needs {file} (or {name}, {dir}) inside TEXT, e.g. {files:{file}#{page}}');
+    if (m && !/\{(file|name|dir|uri)\}/.test(m[1])) throw new Error('{files:TEXT} needs {file} (or {name}, {dir}) inside TEXT, e.g. {files:{file}#{page}}');
   }
   return { tokens, takesMany: tokens.some((t) => t === '{files}' || EACH.test(t)) };
 }
 
 /**
- * {file}  the first book's path      {dir}  its folder      {name}  its file name
+ * {file}  the first book's path      {dir}  its folder      {name}  its file name      {uri}  the path as a file:// link
  * {page}  the page to open at (1-based: where you stopped reading, or 1)      {page0}  the same, counting from 0
  * {files} every book's path, one argument each (reading lists / multi-select)
  * {files:TEXT}  one argument per book, TEXT filled in for each (so {files:{file}#{page}} gives each book its own page)
@@ -87,6 +88,7 @@ export function buildArgv(template: string, files: string[], opts: { expandHome?
       .replaceAll('{file}', files[i])
       .replaceAll('{dir}', path.dirname(files[i]))
       .replaceAll('{name}', path.basename(files[i]))
+      .replaceAll('{uri}', pathToFileURL(files[i]).href)
       .replaceAll('{page0}', String(pageOf(i) - 1))
       .replaceAll('{page}', String(pageOf(i)));
   const argv: string[] = [];
@@ -207,4 +209,21 @@ export function helperAlive(socketPath: string): Promise<boolean> {
     sock.on('connect', () => end(true));
     sock.on('error', () => end(false));
   });
+}
+
+/**
+ * What to run to show `target` (a file or folder) in the desktop's file manager, in order of preference.
+ * A custom command from Settings wins and is run as is ({file} {dir} {name} {uri} work in it; with none of
+ * them the path is appended). Otherwise: the FileManager1 D-Bus call, which selects the item in whichever
+ * file manager the desktop uses, then, failing that, just opening the containing folder.
+ */
+export function revealCommands(custom: string, target: string): string[][] {
+  if (custom.trim()) return [buildArgv(custom, [target])];
+  const parent = path.dirname(target);
+  if (process.platform === 'darwin') return [['open', '-R', target]];
+  if (process.platform === 'win32') return [['explorer', `/select,${target}`]];
+  return [
+    ['dbus-send', '--session', '--print-reply', '--dest=org.freedesktop.FileManager1', '/org/freedesktop/FileManager1', 'org.freedesktop.FileManager1.ShowItems', `array:string:${pathToFileURL(target).href}`, 'string:'],
+    ['xdg-open', parent],
+  ];
 }

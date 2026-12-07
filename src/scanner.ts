@@ -57,7 +57,7 @@ const dirOf = (rel: string) => {
 const IGNORE_NAMES = new Set(IGNORE.filter((e) => !e.includes('/')));
 const IGNORE_PATHS = new Set(IGNORE.filter((e) => e.includes('/')));
 // The data folder is never part of the library, even when it sits inside it (nothing to put in "ignore").
-const ignored = (name: string, abs: string) => abs === DATA_DIR || IGNORE_NAMES.has(name) || (IGNORE_PATHS.size > 0 && IGNORE_PATHS.has(toRel(abs)));
+export const ignored = (name: string, abs: string) => abs === DATA_DIR || IGNORE_NAMES.has(name) || (IGNORE_PATHS.size > 0 && IGNORE_PATHS.has(toRel(abs)));
 
 async function walk(): Promise<Found[]> {
   const out: Found[] = [];

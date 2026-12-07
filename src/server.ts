@@ -9,13 +9,14 @@ import { PeekError, peekPage, peekPages, peekText } from './peek.js';
 import { ensureThumb, forgetAllThumbs, forgetThumb, setThumb, spineColour } from './covers.js';
 import { db, type BookRow } from './db.js';
 import { checkpoint, storageStats } from './hygiene.js';
-import { buildArgv, helperAlive, launch, launchViaHelper, parseTemplate } from './launch.js';
+import { buildArgv, helperAlive, launch, launchViaHelper, parseTemplate, revealCommands } from './launch.js';
 import { epubPages, knownPages, sectionHolding } from './epubpages.js';
 import { listTrash, moveToTrash, restoreFromTrash } from './trash.js';
 import { ds, listSessions, one, pathsFor, SessionError, type SessionOut } from './sessions.js';
 import { EPUB_MIME, epubStructure, pagesFromChars } from './epub.js';
 import { pdfDetails, toolsAvailable } from './meta.js';
 import { applyRename, planRename, renameFolder, RenameError } from './rename.js';
+import { cleanDir, listDirs, makeDir, moveItems, MoveError } from './move.js';
 import { mergeMissing, purgeMissing, scanState, startScan } from './scanner.js';
 import {
   addAnnotation as addNote,
@@ -725,6 +726,76 @@ app.post('/api/rename', async (req, res) => {
     if (e instanceof RenameError) throw new HttpError(e.status, e.message);
     throw e;
   }
+});
+
+// ---------- moving files and folders ----------
+//
+// See move.ts for the rules. Send {books: [ids], dirs: [library paths], to: "folder"}; with dryRun the answer says what would happen.
+app.get('/api/move-targets', async (_req, res) => res.json({ dirs: await listDirs() }));
+
+app.post('/api/new-folder', async (req, res) => {
+  if (READONLY) throw new HttpError(403, 'Shelf is in read-only mode, so it will not create folders.');
+  try {
+    res.json({ dir: await makeDir(String(req.body?.parent ?? ''), String(req.body?.name ?? '')) });
+  } catch (e) {
+    if (e instanceof MoveError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+});
+
+app.post('/api/move', async (req, res) => {
+  if (READONLY) throw new HttpError(403, 'Shelf is in read-only mode, so it will not move files.');
+  const ids = intArray(req.body?.books);
+  const dirs: string[] = Array.isArray(req.body?.dirs) ? req.body.dirs.filter((d: unknown): d is string => typeof d === 'string') : [];
+  if (!ids.length && !dirs.length) throw new HttpError(400, 'books and/or dirs expected');
+  if (ids.length + dirs.length > 5000) throw new HttpError(400, 'too many items');
+  const dry = req.body?.dryRun === true;
+  if (!dry && scanState.running) throw new HttpError(409, 'Shelf is scanning the library right now. Try again in a moment.');
+  try {
+    const results = await moveItems(ids, dirs, String(req.body?.to ?? ''), dry);
+    res.json({ results, moved: results.filter((r) => r.status === 'moved').length });
+  } catch (e) {
+    if (e instanceof MoveError) throw new HttpError(e.status, e.message);
+    throw e;
+  }
+});
+
+// "Show in file manager": a book (or a folder card's folder) in its place, in the computer's file manager. The command can
+// be changed in Settings (same placeholders as the programs: {file} {dir} {name} {uri}). Only from that computer.
+app.post('/api/reveal', async (req, res) => {
+  if (IN_DOCKER && (!OPENER_SOCKET || !HOST_LIBRARY)) {
+    throw new HttpError(409, "Shelf is running in Docker without the desktop helper, so it can't open your file manager. Start it with ./shelf.sh start (that also starts the helper).");
+  }
+  let abs: string;
+  if (req.body?.id !== undefined) {
+    abs = absPath(getBook(req.body.id));
+  } else {
+    const rel = cleanDir(req.body?.dir);
+    abs = path.resolve(LIBRARY_DIR, rel);
+    if (abs !== LIBRARY_DIR && !abs.startsWith(LIBRARY_DIR + path.sep)) throw new HttpError(400, 'bad folder');
+  }
+  if (!fs.existsSync(abs)) throw new HttpError(404, 'That is not on disk any more; try rescanning.');
+  const target = IN_DOCKER ? path.join(HOST_LIBRARY, path.relative(LIBRARY_DIR, abs)) : abs;
+  const custom = String(readSettings().fileManager ?? '');
+  let tries: string[][];
+  try {
+    tries = revealCommands(custom, target);
+  } catch (e) {
+    throw new HttpError(400, `The file manager command in Settings: ${(e as Error).message}`);
+  }
+  let last = '';
+  for (const argv of tries) {
+    try {
+      if (IN_DOCKER) await launchViaHelper(OPENER_SOCKET, argv, path.dirname(target));
+      else await launch(argv, path.dirname(abs));
+      return void res.json({ ok: true });
+    } catch (e) {
+      last = (e as Error).message;
+      if (last === 'OPENER_DOWN') throw new HttpError(409, "The desktop helper isn't running. Run ./shelf.sh start again on your computer and retry.");
+      if (process.platform === 'win32' && /exited with 1$/.test(last)) return void res.json({ ok: true }); // Explorer answers 1 when it worked
+    }
+  }
+  throw new HttpError(502, custom ? `The file manager command failed: ${last.split('\n')[0].slice(0, 160)}` : "Couldn't open the file manager: no desktop file manager answered. Set a command under Settings > Files, for example: nautilus --select {file}");
 });
 
 // ---------- renaming folders, and the trash ----------
@@ -1626,18 +1697,30 @@ function cleanSettings(body: unknown): Record<string, string | number | boolean 
   const out: Record<string, string | number | boolean | null> = {};
   for (const [k, v] of Object.entries(body)) {
     if (!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(k)) throw new HttpError(400, `bad setting name "${k}"`);
-    if (v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 100)) out[k] = v;
+    if (v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= (k === 'fileManager' ? 400 : 100))) out[k] = v;
     else throw new HttpError(400, `bad value for "${k}"`);
   }
   if (Object.keys(out).length > 80) throw new HttpError(400, 'too many settings');
   return out;
 }
 
+/** The file manager command runs a program, so only that computer may set it (another device's attempt is ignored); it must be a valid command line. */
+function fileManagerAllowed(req: express.Request, v: unknown): boolean {
+  if (!mayWrite(req)) return false;
+  if (v === null || v === '') return true;
+  try {
+    parseTemplate(String(v));
+  } catch (e) {
+    throw new HttpError(400, `File manager command: ${(e as Error).message}`);
+  }
+  return true;
+}
 app.get('/api/settings', (_req, res) => res.json(readSettings()));
 // Merge: a null value removes that key (back to its default).
 app.patch('/api/settings', (req, res) => {
   const cur: Record<string, unknown> = readSettings();
   for (const [k, v] of Object.entries(cleanSettings(req.body))) {
+    if (k === 'fileManager' && !fileManagerAllowed(req, v)) continue;
     if (v === null) delete cur[k];
     else cur[k] = v;
   }
@@ -1648,6 +1731,9 @@ app.patch('/api/settings', (req, res) => {
 // Replace everything ({} resets all display settings).
 app.put('/api/settings', (req, res) => {
   const next = Object.fromEntries(Object.entries(cleanSettings(req.body)).filter(([, v]) => v !== null)) as Settings;
+  if ('fileManager' in next && !fileManagerAllowed(req, next.fileManager)) delete next.fileManager;
+  const keep = readSettings().fileManager;
+  if (keep !== undefined && !('fileManager' in next) && !mayWrite(req)) next.fileManager = keep; // another device can't clear it
   writeSettings(next);
   res.json(next);
 });

@@ -14,6 +14,7 @@ const shuffleSeed = () => {
   if (!settings.shuffleSeed) setSetting('shuffleSeed', newSeed());
   return settings.shuffleSeed;
 };
+import { openMove } from './move.js';
 import { booksChanged, canWrite, events, refreshMeta, store, subscribe, tagById } from './store.js';
 import { askText, confirmDialog, popMenu, toast } from './ui.js';
 import { ago, dirSegments, fmtBytes, h, hashFor, hueOf, icon, initials, plural, progressFraction } from './util.js';
@@ -314,18 +315,20 @@ export function createLibraryView(route) {
         }, icon('more', 18)),
       );
     }
-    if (ctx.kind === 'files' && ctx.dir && canRename()) {
+    if (ctx.kind === 'files' && ctx.dir && (canRename() || canWrite())) {
       const dirName = ctx.dir.split('/').at(-1);
       controls.append(
         h('button', {
           class: 'icon-btn',
-          title: 'This folder: rename or move to trash',
+          title: 'This folder: rename, move, show in file manager, trash',
           'aria-label': 'Folder actions',
           onClick: (e) =>
             popMenu(e.currentTarget, [
-              { label: 'Rename folder…', onClick: () => doRenameFolder(ctx.dir, dirName) },
-              { label: 'Move folder to trash…', danger: true, onClick: () => doTrashFolder(ctx.dir, dirName, loaded ? books.length : 0) },
-            ]),
+              canRename() ? { label: 'Rename folder…', onClick: () => doRenameFolder(ctx.dir, dirName) } : null,
+              canRename() ? { label: 'Move folder to…', onClick: () => openMove({ folders: [{ path: ctx.dir, name: dirName }] }, { onDone: () => afterFolderChange(ctx.dir, null) }) } : null,
+              canWrite() ? { label: 'Show in file manager', onClick: () => reveal({ dir: ctx.dir }) } : null,
+              canRename() ? { label: 'Move folder to trash…', danger: true, onClick: () => doTrashFolder(ctx.dir, dirName, loaded ? books.length : 0) } : null,
+            ].filter(Boolean)),
         }, icon('more', 18)),
       );
     }
@@ -384,6 +387,7 @@ export function createLibraryView(route) {
       store.info?.sessions ? h('button', { class: 'btn small', onClick: () => openSessionPicker({ bookIds: picked().map((b) => b.id) }) }, icon('session', 14), 'Add to session') : null,
       h('button', { class: 'btn small', onClick: (e) => openWithMenu(e.currentTarget, { bookIds: [...selected] }, selected.size) }, icon('external', 14), 'Open with…'),
       canRename() ? h('button', { class: 'btn small', onClick: () => openRename(picked(), { onDone: afterRename }) }, icon('edit', 14), 'Rename…') : null,
+      canRename() ? h('button', { class: 'btn small', onClick: () => openMove({ books: picked() }, { onDone: afterRename }) }, icon('folder', 14), 'Move to…') : null,
       canRename() ? h('button', { class: 'btn small danger', onClick: () => doTrashBooks(picked()) }, icon('trash', 14), 'Move to trash…') : null,
       isList ? h('button', { class: 'btn small', onClick: () => removeFromList([...selected]) }, icon('x', 14), 'Remove from list') : null,
       h('span', { class: 'spacer' }),
@@ -434,6 +438,14 @@ export function createLibraryView(route) {
     }
   };
   const canRename = () => !store.info?.readOnly && canWrite();
+  /** Show a book or folder in the computer's file manager (only from the computer Shelf runs on). */
+  const reveal = async (target) => {
+    try {
+      await api.post('/reveal', target);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
   const afterRename = () => {
     selected.clear();
     syncSelection();
@@ -542,6 +554,8 @@ export function createLibraryView(route) {
             isList ? { label: 'Remove from this list', onClick: () => removeFromList([book.id]) } : null,
             canRename() && !book.isFolder ? { label: 'Rename…', onClick: () => openRename([book], { onDone: afterRename }) } : null,
             canRename() && book.group ? { label: 'Rename folder…', onClick: () => doRenameFolder(book.dir, book.group) } : null,
+            canRename() ? { label: 'Move to…', onClick: () => openMove({ books: [book] }, { onDone: afterRename }) } : null,
+            canWrite() ? { label: 'Show in file manager', onClick: () => reveal({ id: book.id }) } : null,
             ...(store.info?.sessions && !book.isFolder ? [{ label: 'Add to session…', onClick: () => openSessionPicker({ bookIds: [book.id] }) }] : []),
             ...readerMenuItems({ bookIds: [book.id] }, 1),
             book.isFolder ? null : { label: 'Rebuild cover', onClick: () => rebuildCover(book) },
@@ -598,7 +612,7 @@ export function createLibraryView(route) {
 
   /** Rename / trash for a folder card (not for read-only libraries). */
   function folderMore(d, total, extra = []) {
-    if (!canRename()) return null;
+    if (!canRename() && !canWrite()) return null;
     const more = h(
       'button',
       {
@@ -611,9 +625,11 @@ export function createLibraryView(route) {
           popMenu(e.currentTarget, [
             { label: 'Open', onClick: () => (location.hash = hashFor('files', dirSegments(d.path))) },
             ...extra,
-            { label: 'Rename folder…', onClick: () => doRenameFolder(d.path, d.name) },
-            { label: 'Move folder to trash…', danger: true, onClick: () => doTrashFolder(d.path, d.name, total) },
-          ]);
+            canRename() ? { label: 'Rename folder…', onClick: () => doRenameFolder(d.path, d.name) } : null,
+            canRename() ? { label: 'Move folder to…', onClick: () => openMove({ folders: [{ path: d.path, name: d.name }] }, { onDone: () => afterFolderChange(d.path, null) }) } : null,
+            canWrite() ? { label: 'Show in file manager', onClick: () => reveal({ dir: d.path }) } : null,
+            canRename() ? { label: 'Move folder to trash…', danger: true, onClick: () => doTrashFolder(d.path, d.name, total) } : null,
+          ].filter(Boolean));
         },
       },
       icon('more', 16),

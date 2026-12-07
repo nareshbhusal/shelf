@@ -6,8 +6,9 @@ programs, and read PDFs, EPUBs and comics (CBZ / ZIP) in the browser.
 
 No user accounts, one optional pass key, one process, one SQLite file. **Your books are never copied** (unlike Calibre,
 Shelf has no library of its own: your folders stay exactly as you keep them). The library is only
-read, with one deliberate exception: highlights and notes you add are saved inside that PDF
-(see "Highlights and notes").
+read, with deliberate exceptions: highlights and notes you add are saved inside that PDF
+(see "Highlights and notes"), and you can rename files, move them to another folder, and
+move them to a trash folder (see "Rename", "Move" and "Delete").
 
 ## Run it
 
@@ -176,7 +177,7 @@ arrow in the top bar rescans on demand (Shift-click re-reads every file's metada
 - A search also lists folders whose name or path matches, as folder cards beside the books and series (a folder already shown as a series card isn't repeated).
 - **Listening on another address for one run:** `./shelf.sh native FILE --host 0.0.0.0` (or `./shelf.sh native FOLDER --host 0.0.0.0`) overrides the address for that run only. Nothing is saved, and a shelf file keeps its own "host". Use it with a pass key, since anyone who can reach the port can otherwise get in; the start-up check warns when there is none.
 - **Phones and tablets.** The layout adapts below 680px: the reader toolbar is one row that fits (or scrolls), the sort/view bar wraps, the series panel stacks, and dialogs (settings included) use the whole width with each option's control under its name. Cards turn "simple" on touch screens: no 3D edges, tilt, shading, blur or motion, which is what makes a big library heavy on a phone. Settings > Cards > "Simple cards" picks Automatic (touch screens), Always or Never, and that choice is kept in the browser only, so the phone can stay light while the computer keeps every effect.
-- **Who may change files.** Tags, lists, progress, bookmarks, highlights, notes, drawings and display settings work from any device that can sign in. Renaming, moving, trashing and restoring files, opening programs, docsessions and stopping Shelf are for the computer Shelf runs on only (a connection from the loopback address with no proxy in between; in Docker, from the bridge gateway, i.e. the host). Other devices don't see those buttons, and the server refuses the calls. To allow them from every device: `"remoteWrite": true` in the shelf file (`init ... --remote-write`), or for one run `./shelf.sh native FILE --remote-write` (also `SHELF_REMOTE_WRITE=1`, or `=0` to force it off). Behind a reverse proxy everything looks like the proxy; Shelf treats a request carrying forwarded headers as remote, so this stays safe but nothing is "local" through it.
+- **Who may change files.** Tags, lists, progress, bookmarks, highlights, notes, drawings and display settings work from any device that can sign in. Renaming, moving, trashing and restoring files, making folders, showing a file in the file manager, opening programs, docsessions and stopping Shelf are for the computer Shelf runs on only (a connection from the loopback address with no proxy in between; in Docker, from the bridge gateway, i.e. the host). Other devices don't see those buttons, and the server refuses the calls. To allow them from every device: `"remoteWrite": true` in the shelf file (`init ... --remote-write`), or for one run `./shelf.sh native FILE --remote-write` (also `SHELF_REMOTE_WRITE=1`, or `=0` to force it off). Behind a reverse proxy everything looks like the proxy; Shelf treats a request carrying forwarded headers as remote, so this stays safe but nothing is "local" through it.
 - **Stopping a Shelf that runs without Docker** (`native`, or from a shelf file), without going back to its terminal: `./shelf.sh stop FILE` (or `./shelf.sh stop --name N` / `--data DIR` for one started with `native`), or the "Stop Shelf" button under Settings > Data and maintenance. `./shelf.sh status` says whether it runs. A running Shelf keeps one small file, `shelf.run`, in its own data folder (process, port and a random token, readable only by you); stopping asks it over localhost with that token, so nothing is stored anywhere else, an encrypted drive carries its own, and no one without access to the data folder can stop it. It is removed on exit; one left by a killed process is recognised as stale and cleaned up. Docker instances are unchanged (`./shelf.sh stop`), and the button isn't offered there since the container would just restart.
 - Settings shows how much space the index and covers use.
 
@@ -279,6 +280,21 @@ arrow in the top bar rescans on demand (Shift-click re-reads every file's metada
 - **Rename a folder** (the ⋯ on a folder or series card, or the ⋯ in the header while you are inside one).
   Same place, new name; everything in it keeps its tags, lists and progress. Names starting with a dot are
   refused (the scan skips those), as are existing names.
+- **Move** (card menu "Move to…", the selection bar, or "Move folder to…" on a folder or series card): pick a folder
+  in a tree (one you made with "New folder" counts) and the books, comics made of loose images or whole folders go
+  there, keeping their names, so a series keeps its layout (move its folder, and its volumes go together). Like
+  renaming it is narrow: only into a folder that exists, nothing overwritten (a name already taken there is skipped
+  and listed), nothing copied or erased (a folder on another drive is refused, since a move there would be a copy),
+  a folder can't go into itself, and it is refused in read-only mode or while a scan runs. A book keeps its
+  identity (tags, lists, progress, bookmarks, covers stay). Moving and making folders are only for the computer
+  Shelf runs on unless remote writing is switched on (see "Who may change files").
+- **Show in file manager** (book menu, also on folder cards and in a folder's ⋯ menu): opens your file manager with
+  the file (or the folder) selected in its place. By default it asks the desktop's file-manager service (Linux),
+  `open -R` (Mac) or Explorer (Windows), falling back to opening the folder; under Settings > Library > Files you can
+  set your own command with the placeholders `{file}` `{dir}` `{name}` `{uri}` (for example
+  `nautilus --select {file}`, `dolphin --select {file}`, `thunar {dir}`). No shell is involved (see "Open with").
+  Only for the computer Shelf runs on, and only that computer can change the command; in Docker it goes through the
+  desktop helper, like "Open with". It changes nothing in your library, so it also works in read-only mode.
 - **Delete = move to the trash.** "Move to trash…" (book or folder menus, the selection bar) moves the item into
   a `.shelf-trash` folder inside your library, under a dated sub-folder that keeps its original path
   (`.shelf-trash/2026-11-12_21-05-00-ab12/manga/Series/Vol 1.cbz`). Nothing is erased, and the scan
@@ -565,6 +581,7 @@ src/zip.ts      single entries from zips     src/covers.ts   lazy cover cache (b
 src/shelffile.ts shelf-file checks (+ shelfcli.ts)   src/auth.ts  pass key login
 src/epub.ts     EPUB structure/resources     public/js/epubreader.js  EPUB reader
 src/rename.ts   checked, undoable renames    public/js/rename.js      rename dialogs
+src/move.ts     moving books and folders      public/js/move.js        "Move to…" folder picker
 src/pdfnotes.ts highlights/notes inside PDFs src/launch.ts   "Open with" (no shell, argv only)
 src/hygiene.ts  orphan cleanup, storage stats  src/peek.ts   single pages for flip-through on cards (src/epubmend.ts: in-memory EPUB fixes)
 src/server.ts   REST API + static files

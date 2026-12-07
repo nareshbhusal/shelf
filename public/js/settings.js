@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { booksChanged, refreshInfo, refreshMeta, refreshSessions, runScan, store } from './store.js';
+import { booksChanged, canWrite, refreshInfo, refreshMeta, refreshSessions, runScan, store } from './store.js';
 import { confirmDialog, modal, toast } from './ui.js';
 import { fmtBytes, h, icon } from './util.js';
 import { openReadersManager } from './readers.js';
@@ -51,6 +51,14 @@ const SCHEMA = [
       { key: 'coverRatio', label: 'Cover shape', type: 'select', options: [['2 / 3', 'Portrait 2:3'], ['3 / 4', 'Portrait 3:4'], ['1 / 1', 'Square']], default: '2 / 3' },
       { key: 'titleLines', label: 'Title lines', type: 'select', options: [['1', '1'], ['2', '2'], ['3', '3']], default: '2' },
       { key: 'groupComics', label: 'Multi-part series as one card (folders with several comics)', type: 'checkbox', default: true },
+      {
+        key: 'fileManager',
+        label: 'Show in file manager: command',
+        hint: "Leave empty for your desktop's own. Placeholders: {file} {dir} {name} {uri}. For example: nautilus --select {file}, dolphin --select {file}, thunar {dir}, open -R {file}. Only the computer Shelf runs on can change it.",
+        type: 'text',
+        placeholder: 'default',
+        default: '',
+      },
       { key: 'showAuthor', label: 'Author / folder line', type: 'select', options: SHOW, default: 'always' },
       { key: 'showFormat', label: 'Format badge', type: 'select', options: SHOW, default: 'always' },
       { key: 'showPages', label: 'Page count', type: 'select', options: SHOW, default: 'always' },
@@ -287,6 +295,19 @@ function control(item) {
   if (item.type === 'checkbox') {
     return h('input', { type: 'checkbox', checked: !!cur, onChange: (e) => setSetting(item.key, e.target.checked) });
   }
+  if (item.type === 'text') {
+    const ok = canWrite(); // it runs a program, so it can only be set from the computer Shelf runs on
+    return h('input', {
+      type: 'text',
+      class: 'txt',
+      value: String(cur ?? ''),
+      placeholder: item.placeholder ?? '',
+      disabled: !ok,
+      title: ok ? '' : 'Only the computer Shelf runs on can change this.',
+      spellcheck: false,
+      onChange: (e) => setSetting(item.key, e.target.value.trim()),
+    });
+  }
   if (item.type === 'color') {
     return h('input', { type: 'color', class: 'color-input', value: cur, onInput: (e) => setSetting(item.key, e.target.value) });
   }
@@ -335,6 +356,7 @@ async function exportData() {
 const TABS = [
   { id: 'library', name: 'Library', words: 'names titles sort order recently added folders series', parts: [
     ['', ['nameSource', 'groupComics']],
+    ['Files', ['fileManager']],
     ['Sorting', ['sort', 'order', 'treeSort', 'addedDays']],
   ] },
   { id: 'cards', name: 'Cards', words: 'covers grid list size gap badge progress ribbon shadow tilt', parts: [
@@ -565,7 +587,7 @@ export function openSettings(opts) {
   for (const [key, it] of items) {
     const mark = h('button', { class: 'set-reset', type: 'button', title: 'Back to the default', 'aria-label': `Reset “${it.label}” to its default` }, '↺');
     const slot = h('div', { class: 'set-ctl' }, control(it));
-    const el = h('div', { class: 'set-row' + (it.stacked ? ' stacked' : '') }, h('div', { class: 'set-lab' }, h('label', null, it.label), mark), slot);
+    const el = h('div', { class: 'set-row' + (it.stacked ? ' stacked' : '') }, h('div', { class: 'set-lab' }, h('label', null, it.label, it.hint ? h('small', { class: 'muted set-hint' }, it.hint) : null), mark), slot);
     const refresh = () => {
       mark.style.visibility = same(it) ? 'hidden' : 'visible';
       const off = DEPENDS[key] && !settings[DEPENDS[key]];

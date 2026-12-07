@@ -1020,3 +1020,24 @@ html[data-flip-peek="0"] .flipbtn, html[data-flip-button="0"] .flipbtn, .view-li
 /* Simple cards (touch screens, or chosen): drop the costly blur on bars too */
 html[data-lite="1"] .reader-bar, html[data-lite="1"] .topbar { backdrop-filter: none; background: var(--bg2); }
 html[data-lite="1"] .card, html[data-lite="1"] .cover-wrap { will-change: auto; }
+
+/* Move to… and the file manager command */
+.set-row .txt { flex: 1 1 220px; min-width: 0; width: 240px; max-width: 340px; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg3); color: var(--fg, inherit); font: inherit; }
+.set-row .txt:disabled { opacity: .55; }
+.set-hint { display: block; font-size: .78rem; font-weight: 400; line-height: 1.35; max-width: 34rem; }
+.mv { display: flex; flex-direction: column; gap: 10px; min-width: min(420px, 80vw); }
+.mv-tree { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; background: var(--bg); }
+.mv-row { display: flex; align-items: center; gap: 6px; padding-top: 5px; padding-bottom: 5px; padding-right: 10px; cursor: pointer; border-radius: 6px; margin: 0 4px; }
+.mv-row:hover { background: var(--bg3); }
+.mv-row.on { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.mv-row.current .mv-name { font-weight: 600; }
+.mv-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-tw { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; background: transparent; color: var(--muted); padding: 0; cursor: pointer; border-radius: 4px; }
+.mv-tw.open svg { transform: rotate(90deg); }
+.mv-tw:hover { background: var(--bg3); color: var(--fg, inherit); }
+.mv-cur { font-size: .78rem; }
+.mv-new { display: flex; gap: 8px; }
+.mv-new .txt { flex: 1; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg3); color: inherit; font: inherit; }
+.mv-msg { margin: 0; min-height: 1.3em; }
+.mv-problems { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.card.folder .more { right: 6px; }

@@ -38,6 +38,7 @@ export const mayWrite = (req: Request): boolean => REMOTE_WRITE || isLocal(req);
 const GATED: Array<[RegExp, string]> = [
   [/^\/rename(-folder)?$/, 'POST'],
   [/^\/trash(\/restore)?$/, 'POST'],
+  [/^\/(move|new-folder|reveal)$/, 'POST'], // moving files, making a folder, showing a file in the file manager
   [/^\/readers(\/.*)?$/, 'POST|PATCH|DELETE'], // programs, and opening a book in one
   [/^\/sessions(\/.*)?$/, 'POST'],
   [/^\/lists\/\d+\/session$/, 'POST'],
