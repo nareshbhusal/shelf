@@ -1,9 +1,10 @@
 import { createLibraryView } from './library.js';
 import { createReader } from './reader.js';
 import { addToList, dragHasBooks, readDrop } from './listadd.js';
+import { carryFolder, dropToFolder } from './move.js';
 import { copyList, createSessionView, openListInViewer, openSessionPicker, unlinkList, viewerItems } from './sessions.js';
 import { applySettings, onSettings, openSettings, setSetting, settings, sidebarOrder, syncSettings } from './settings.js';
-import { appName, events, refreshInfo, refreshMeta, refreshSessions, startSessionPolling, runScan, store, subscribe, watchScan } from './store.js';
+import { appName, canWrite, events, refreshInfo, refreshMeta, refreshSessions, startSessionPolling, runScan, store, subscribe, watchScan } from './store.js';
 import { api } from './api.js';
 import { startTilt } from './tilt.js';
 import { askText, confirmDialog, popMenu, toast } from './ui.js';
@@ -122,6 +123,11 @@ function folderNode(dir, byParent, activeDir, depth) {
     link(hashFor('files', dirSegments(dir.path)), activeDir === dir.path, icon('folder', 15), h('span', { class: 'grow ellipsis' }, dir.name), h('span', { class: 'count' }, String(dir.total))),
   );
   void open;
+  // Books and folders dropped on a folder go into it (only from a device that may change files); a folder can be dragged out too.
+  if (canWrite() && !store.info?.readOnly) {
+    dropToFolder(row, () => dir.path);
+    row.querySelector('a')?.addEventListener('dragstart', (e) => carryFolder(e, dir.path));
+  }
   const out = [row];
   if (isOpen) for (const k of kids) out.push(...folderNode(k, byParent, activeDir, depth + 1));
   return out;
@@ -150,6 +156,9 @@ function renderSidebar() {
   if (settings.treeSort === 'recent') {
     for (const list of byParent.values()) list.sort((a, b) => (b.lastRead ?? 0) - (a.lastRead ?? 0));
   }
+
+  const rootLink = link('#/files', route.name === 'files' && !activeDir, icon('folder', 15), h('span', { class: 'grow' }, 'Library root'), store.tree.root.direct ? h('span', { class: 'count' }, String(store.tree.root.total)) : null);
+  if (canWrite() && !store.info?.readOnly) dropToFolder(rootLink, () => '');
 
   const section = (title, actions, ...kids) =>
     h('section', { class: 'nav-section' }, h('div', { class: 'nav-head' }, h('span', null, title), actions), ...kids);
@@ -248,7 +257,7 @@ function renderSidebar() {
           'aria-pressed': settings.treeSort === 'recent' ? 'true' : 'false',
           onClick: () => setSetting('treeSort', settings.treeSort === 'recent' ? 'name' : 'recent'),
         }, icon('clock', 14)),
-        link('#/files', route.name === 'files' && !activeDir, icon('folder', 15), h('span', { class: 'grow' }, 'Library root'), rootDirect ? h('span', { class: 'count' }, String(store.tree.root.total)) : null),
+        rootLink,
         ...(byParent.get('') ?? []).flatMap((d) => folderNode(d, byParent, activeDir, 0)),
       ),
     lists: section('Reading lists', h('button', { class: 'icon-btn tiny', title: 'New reading list', onClick: newList }, icon('plus', 14)), ...listsEl, sessionsSub),

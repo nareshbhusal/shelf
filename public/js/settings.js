@@ -51,6 +51,7 @@ const SCHEMA = [
       { key: 'coverRatio', label: 'Cover shape', type: 'select', options: [['2 / 3', 'Portrait 2:3'], ['3 / 4', 'Portrait 3:4'], ['1 / 1', 'Square']], default: '2 / 3' },
       { key: 'titleLines', label: 'Title lines', type: 'select', options: [['1', '1'], ['2', '2'], ['3', '3']], default: '2' },
       { key: 'groupComics', label: 'Multi-part series as one card (folders with several comics)', type: 'checkbox', default: true },
+      { key: 'searchFolders', label: 'Include matching folders in search results', type: 'checkbox', default: true },
       {
         key: 'fileManager',
         label: 'Show in file manager: command',
@@ -355,7 +356,7 @@ async function exportData() {
 // in none of these still shows (last, on Appearance), so a new entry in SCHEMA is never lost.
 const TABS = [
   { id: 'library', name: 'Library', words: 'names titles sort order recently added folders series', parts: [
-    ['', ['nameSource', 'groupComics']],
+    ['', ['nameSource', 'groupComics', 'searchFolders']],
     ['Files', ['fileManager']],
     ['Sorting', ['sort', 'order', 'treeSort', 'addedDays']],
   ] },

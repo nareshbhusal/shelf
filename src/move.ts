@@ -67,6 +67,17 @@ export async function listDirs(): Promise<string[]> {
   return out;
 }
 
+// The folder list is read from the disk, so it is kept for a few seconds (the sidebar asks for it often) and forgotten
+// whenever Shelf itself changes folders.
+let dirsMemo: { at: number; dirs: string[] } | null = null;
+export const dirsChanged = () => { dirsMemo = null; };
+export async function cachedDirs(): Promise<string[]> {
+  if (dirsMemo && Date.now() - dirsMemo.at < 4000) return dirsMemo.dirs;
+  const dirs = await listDirs();
+  dirsMemo = { at: Date.now(), dirs };
+  return dirs;
+}
+
 /** A new, empty folder inside an existing one. */
 export async function makeDir(parent: string, name: string): Promise<string> {
   const par = cleanDir(parent);
@@ -77,6 +88,7 @@ export async function makeDir(parent: string, name: string): Promise<string> {
   if (await exists(absOf(rel))) throw new MoveError(409, 'There is already something with that name.');
   try {
     await fs.mkdir(absOf(rel));
+    dirsChanged();
   } catch (e) {
     throw new MoveError(500, `Could not create the folder: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
   }
@@ -135,6 +147,7 @@ export async function moveItems(ids: number[], dirs: string[], destRel: string, 
     }
     claimed.add(key(res.to));
     res.status = 'moved';
+    dirsChanged();
     // On disk it is done; now the index. If this fails the next scan matches the file by its fingerprint.
     try {
       db.transaction(() => {
@@ -150,6 +163,14 @@ export async function moveItems(ids: number[], dirs: string[], destRel: string, 
     }
   };
 
+  // Books that travel inside a folder of this same batch, worked out before anything moves (afterwards their paths have changed)
+  const travelling = new Set<number>();
+  for (const raw of dirs) {
+    let d: string;
+    try { d = cleanDir(raw); } catch { continue; }
+    if (!d) continue;
+    for (const r of rowsUnder.all(d, d.length + 1, d + '/') as Array<{ id: number }>) travelling.add(r.id);
+  }
   const seenDirs = new Set<string>();
   for (const raw of dirs) {
     const res: MoveResult = { kind: 'folder', from: '', to: '', status: 'skipped' };
@@ -184,8 +205,8 @@ export async function moveItems(ids: number[], dirs: string[], destRel: string, 
     if (seen.has(id)) { res.reason = 'Listed twice.'; continue; }
     seen.add(id);
     if (row.missing) { res.status = 'failed'; res.reason = 'The file is missing from the library right now.'; continue; }
-    // A book whose folder is also being moved already travelled with it (dry runs don't update paths, so check by name)
-    if (dirs.some((d) => row.path.startsWith(cleanDir(d) + '/'))) { res.status = 'unchanged'; res.reason = 'Moves along with its folder.'; res.to = res.from; continue; }
+    // A book whose folder is also being moved goes with it
+    if (travelling.has(id)) { res.status = 'unchanged'; res.reason = 'Moves along with its folder.'; res.to = res.from; continue; }
     await move(res, row.path, row.filename);
   }
   return results;

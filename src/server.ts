@@ -16,7 +16,7 @@ import { ds, listSessions, one, pathsFor, SessionError, type SessionOut } from '
 import { EPUB_MIME, epubStructure, pagesFromChars } from './epub.js';
 import { pdfDetails, toolsAvailable } from './meta.js';
 import { applyRename, planRename, renameFolder, RenameError } from './rename.js';
-import { cleanDir, listDirs, makeDir, moveItems, MoveError } from './move.js';
+import { cachedDirs, cleanDir, dirsChanged, listDirs, makeDir, moveItems, MoveError } from './move.js';
 import { mergeMissing, purgeMissing, scanState, startScan } from './scanner.js';
 import {
   addAnnotation as addNote,
@@ -266,9 +266,20 @@ function childDirs(parent: string): DirInfo[] {
   return out.sort((a, b) => natCompare(a.name, b.name));
 }
 
-app.get('/api/dirs', (req, res) => {
+/** The folder cards of a folder: those with books in them, and folders with none yet (one you just made, say). */
+async function childDirsWithEmpty(parent: string): Promise<DirInfo[]> {
+  const out = childDirs(parent);
+  const have = new Set(out.map((d) => d.path));
+  for (const d of await cachedDirs()) {
+    if ((path.posix.dirname(d) === '.' ? '' : path.posix.dirname(d)) !== parent || have.has(d)) continue;
+    out.push({ path: d, name: path.posix.basename(d), total: 0, kind: 'plain', units: 0, done: 0, fraction: 0, pages: 0, cover: null, bookId: null });
+  }
+  return out.sort((a, b) => natCompare(a.name, b.name));
+}
+
+app.get('/api/dirs', async (req, res) => {
   const parent = typeof req.query.parent === 'string' ? req.query.parent : '';
-  res.json(childDirs(parent));
+  res.json(await childDirsWithEmpty(parent));
 });
 
 // The parts of a series (a "group" folder): its comics in reading order, and where to carry on from.
@@ -493,7 +504,7 @@ app.get('/api/books/:id/info', async (req, res) => {
 });
 
 // Directory tree with recursive counts, for the sidebar and folder browsing.
-app.get('/api/tree', (_req, res) => {
+app.get('/api/tree', async (_req, res) => {
   const rows = db.prepare('SELECT dir, COUNT(*) AS n, MAX(progress_at) AS last_read FROM books WHERE missing = 0 GROUP BY dir').all() as Array<{ dir: string; n: number; last_read: number | null }>;
   // lastRead = the most recent time any book in that folder (or below it) was read; the sidebar can sort by it.
   const nodes = new Map<string, { path: string; name: string; parent: string; direct: number; total: number; lastRead: number | null }>();
@@ -516,6 +527,7 @@ app.get('/api/tree', (_req, res) => {
     }
     ensure(dir).direct = n;
   }
+  for (const d of await cachedDirs()) ensure(d); // folders with nothing in them yet are part of the tree too
   const rootDirect = rows.find((r) => r.dir === '')?.n ?? 0;
   const total = rows.reduce((s, r) => s + r.n, 0);
   res.json({
@@ -753,6 +765,7 @@ app.post('/api/move', async (req, res) => {
   if (!dry && scanState.running) throw new HttpError(409, 'Shelf is scanning the library right now. Try again in a moment.');
   try {
     const results = await moveItems(ids, dirs, String(req.body?.to ?? ''), dry);
+    if (results.some((r) => r.status === 'moved')) dirsChanged();
     res.json({ results, moved: results.filter((r) => r.status === 'moved').length });
   } catch (e) {
     if (e instanceof MoveError) throw new HttpError(e.status, e.message);
@@ -804,7 +817,9 @@ app.post('/api/rename-folder', async (req, res) => {
   if (READONLY) throw new HttpError(403, 'Shelf is in read-only mode, so it will not rename folders.');
   if (scanState.running) throw new HttpError(409, 'Shelf is scanning the library right now. Try again in a moment.');
   try {
-    res.json(await renameFolder(String(req.body?.dir ?? ''), String(req.body?.name ?? '')));
+    const r = await renameFolder(String(req.body?.dir ?? ''), String(req.body?.name ?? ''));
+    dirsChanged();
+    res.json(r);
   } catch (e) {
     if (e instanceof RenameError) throw new HttpError(e.status, e.message);
     throw e;
@@ -824,7 +839,9 @@ app.post('/api/trash', async (req, res) => {
     const row = db.prepare('SELECT path FROM books WHERE id = ?').get(toInt(id)) as { path: string } | undefined;
     if (row) rels.push(row.path);
   }
-  res.json(await moveToTrash(rels));
+  const r = await moveToTrash(rels);
+  if (r.trashed) dirsChanged();
+  res.json(r);
 });
 
 // What is in the trash (the library's .shelf-trash folder), and putting items back where they were. Nothing here ever deletes.
@@ -836,6 +853,7 @@ app.post('/api/trash/restore', async (req, res) => {
   if (!items.length) throw new HttpError(400, 'items expected');
   if (items.length > 5000) throw new HttpError(400, 'too many items');
   const r = await restoreFromTrash(items.map((i: { batch?: unknown; rel?: unknown }) => ({ batch: String(i?.batch ?? ''), rel: String(i?.rel ?? '') })));
+  if (r.restored) dirsChanged();
   if (r.restored) startScan(); // so the books are back on the shelf (with their tags, lists, progress and bookmarks) without another step
   res.json(r);
 });

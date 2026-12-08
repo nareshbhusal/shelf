@@ -14,7 +14,7 @@ const shuffleSeed = () => {
   if (!settings.shuffleSeed) setSetting('shuffleSeed', newSeed());
   return settings.shuffleSeed;
 };
-import { openMove } from './move.js';
+import { carryFolder, dropToFolder, newFolder, openMove } from './move.js';
 import { booksChanged, canWrite, events, refreshMeta, store, subscribe, tagById } from './store.js';
 import { askText, confirmDialog, popMenu, toast } from './ui.js';
 import { ago, dirSegments, fmtBytes, h, hashFor, hueOf, icon, initials, plural, progressFraction } from './util.js';
@@ -121,6 +121,9 @@ export function createLibraryView(route) {
   const searchQ = route.query.get('q') || '';
   const scoped = !!searchQ && route.name !== 'all'; // a search inside a folder, list or "recent"
   const isList = ctx.kind === 'list';
+  // A search also lists folders by name. A folder is not a PDF, a comic or a tagged book, so choosing a file type or a tag leaves them out,
+  // and the "Folders" button (or the setting) turns them off for good.
+  const folderHitsOn = () => settings.searchFolders !== false && !route.query.get('format') && !route.query.get('tags') && !route.query.get('untagged');
   const isRecent = ctx.kind === 'recent';
   const isAdded = ctx.kind === 'added';
   let listSort = 'manual'; // lists default to the order you arranged; this isn't a global setting
@@ -164,7 +167,8 @@ export function createLibraryView(route) {
     if (apiSort() === 'random') p.set('seed', String(shuffleSeed()));
     // Parts of a multi-part series stand in as one card, except in reading lists (which order single files) and
     // on "Recently added" (which is about each new file).
-    if (!isList && !isAdded && settings.groupComics) p.set('series', '1');
+    // (In a search with folders left out, the parts of a series are listed as the files they are, not as one folder card.)
+    if (!isList && !isAdded && settings.groupComics && !(searchQ && !folderHitsOn())) p.set('series', '1');
     // Comic folders: a folder with 2+ comics is one card; a folder with a single comic shows that comic.
     const folders = ctx.kind === 'files' && !isRec() && settings.groupComics;
     if (folders) p.set('collapse', '1');
@@ -315,6 +319,9 @@ export function createLibraryView(route) {
         }, icon('more', 18)),
       );
     }
+    if (ctx.kind === 'files' && canRename()) {
+      controls.append(h('button', { class: 'icon-btn', title: 'New folder here', 'aria-label': 'New folder here', onClick: () => newFolder(ctx.dir ?? '') }, icon('folderplus', 18)));
+    }
     if (ctx.kind === 'files' && ctx.dir && (canRename() || canWrite())) {
       const dirName = ctx.dir.split('/').at(-1);
       controls.append(
@@ -361,7 +368,13 @@ export function createLibraryView(route) {
         h('a', { class: 'seg-pill' + (fmt === f ? ' on' : ''), href: hashFor('all', [], { q: route.query.get('q'), tags: route.query.get('tags'), untagged: route.query.get('untagged'), format: fmt === f ? '' : f }) }, f.toUpperCase());
       items.push(h('span', { class: 'spacer' }), ...['pdf', 'cbz', 'epub'].filter((f) => (store.info?.byFormat?.[f] ?? 0) > 0).map(addFmt));
     }
-    if (scoped) {
+    if (searchQ && (ctx.kind === 'all' || ctx.kind === 'files')) {
+      const on = settings.searchFolders !== false;
+      const held = on && !folderHitsOn(); // on, but a file type or tag is chosen
+      if (!items.some((i) => i.className === 'spacer')) items.push(h('span', { class: 'spacer' }));
+      items.push(h('button', { class: 'seg-pill' + (on && !held ? ' on' : ''), type: 'button', 'aria-pressed': String(on && !held), title: held ? 'Folders are left out while a file type or tag is chosen' : on ? 'Folders and series matching the search are listed (click to leave them out)' : 'Folders are left out (click to list matching folders)', onClick: () => setSetting('searchFolders', !on) }, 'Folders'));
+    }
+    if (scoped && !(ctx.kind === 'files' && !ctx.dir)) {
       // The search stays in the folder / list you are looking at; one click widens it.
       const where = ctx.kind === 'files' ? (ctx.dir ? `“${ctx.dir.split('/').at(-1)}” and its subfolders` : 'the library') : ctx.kind === 'list' ? `“${title}”` : title.toLowerCase();
       items.push(
@@ -637,21 +650,35 @@ export function createLibraryView(route) {
     return more;
   }
 
+  /** A folder card takes books and folders dropped on it, and can itself be dragged into another folder. */
+  function wireFolderDrag(card, dirPath) {
+    if (!canRename()) return;
+    dropToFolder(card, () => dirPath);
+    card.addEventListener('dragstart', (e) => carryFolder(e, dirPath));
+  }
+
   function folderCard(d) {
     const rec = isRec();
     const more = folderMore(d, d.total);
-    return h(
+    const card = h(
       'a',
       { class: 'card folder', href: hashFor('files', dirSegments(d.path), rec ? { r: 1 } : {}), onContextmenu: more ? (e) => { e.preventDefault(); more.click(); } : null },
       h('div', { class: 'cover-wrap' }, h('div', { class: 'folder-art' }, icon('folder', 40)), more),
       h('div', { class: 'meta' }, h('div', { class: 'title' }, d.name), h('div', { class: 'sub' }, plural(d.total, 'book'))),
     );
+    wireFolderDrag(card, d.path);
+    return card;
   }
 
   const groupCount = (info) => plural(info.units, 'comic') + (info.pages ? ` · ${info.pages.toLocaleString('en-US')} ${info.pages === 1 ? 'page' : 'pages'}` : '');
 
   /** A folder holding 2+ comics: one card, named after the folder, covered by its first comic. */
   function groupCard(d, info) {
+    const el = groupCardEl(d, info);
+    wireFolderDrag(el, d.path);
+    return el;
+  }
+  function groupCardEl(d, info) {
     const rec = isRec();
     const pct = Math.floor((info.fraction ?? 0) * 100);
     const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', draggable: false });
@@ -766,7 +793,7 @@ export function createLibraryView(route) {
     if (isAdded) items.push(addedNote());
     const panel = series ? seriesPanel() : null;
     // A search also finds folders: one whose own name has a search word, and whose path has all of them ("manga" finds the folder manga; "manga one" finds manga/One Piece).
-    if (searchQ && (ctx.kind === 'all' || ctx.kind === 'files')) {
+    if (searchQ && folderHitsOn() && (ctx.kind === 'all' || ctx.kind === 'files')) {
       const terms = searchQ.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
       const inside = ctx.kind === 'files' && ctx.dir ? `${ctx.dir}/` : '';
       const shownAsSeries = new Set(entries.filter((e) => e.seriesCard).map((e) => e.seriesCard.dir));
@@ -879,6 +906,7 @@ export function createLibraryView(route) {
   const unsubSettings = (() => {
     const fn = (key) => {
       if (key === 'sort' || key === 'order' || key === 'nameSource' || key === 'groupComics' || key === 'addedDays') load();
+      else if (key === 'searchFolders') { load(); renderFilters(); }
       else if (key === 'view' || key === '*') render();
       else renderHead();
     };

@@ -174,7 +174,7 @@ arrow in the top bar rescans on demand (Shift-click re-reads every file's metada
   so an unmounted drive can't wipe your tags.
 - Settings is a dialog with pages down the left (Library, Cards, Flip-through, Appearance, Reader, Programs and apps, Data and maintenance) and a search box. Anything changed from its default has a small ↺ mark that puts it back, and each page can be reset on its own. Options that only matter while another is on (the flip-through button, Space, dimming) are dimmed while it is off. A new option is one entry in `SCHEMA` in `public/js/settings.js` plus its place in `TABS`; if it isn't placed it still shows, at the end of Appearance.
 - The reader's toolbar has a gear (also `,`) that opens the same dialog with only the Flip-through, Appearance and Reader pages; changes apply to the open book straight away.
-- A search also lists folders whose name or path matches, as folder cards beside the books and series (a folder already shown as a series card isn't repeated).
+- A search also lists folders whose name or path matches, as folder cards beside the books and series (a folder already shown as a series card isn't repeated). The **Folders** button next to the file-type buttons (and the setting "Include matching folders in search results") leaves folders out, and the parts of a series then show as the separate files they are. Choosing a file type or a tag leaves folders out as well, since a folder is neither.
 - **Listening on another address for one run:** `./shelf.sh native FILE --host 0.0.0.0` (or `./shelf.sh native FOLDER --host 0.0.0.0`) overrides the address for that run only. Nothing is saved, and a shelf file keeps its own "host". Use it with a pass key, since anyone who can reach the port can otherwise get in; the start-up check warns when there is none.
 - **Phones and tablets.** The layout adapts below 680px: the reader toolbar is one row that fits (or scrolls), the sort/view bar wraps, the series panel stacks, and dialogs (settings included) use the whole width with each option's control under its name. Cards turn "simple" on touch screens: no 3D edges, tilt, shading, blur or motion, which is what makes a big library heavy on a phone. Settings > Cards > "Simple cards" picks Automatic (touch screens), Always or Never, and that choice is kept in the browser only, so the phone can stay light while the computer keeps every effect.
 - **Who may change files.** Tags, lists, progress, bookmarks, highlights, notes, drawings and display settings work from any device that can sign in. Renaming, moving, trashing and restoring files, making folders, showing a file in the file manager, opening programs, docsessions and stopping Shelf are for the computer Shelf runs on only (a connection from the loopback address with no proxy in between; in Docker, from the bridge gateway, i.e. the host). Other devices don't see those buttons, and the server refuses the calls. To allow them from every device: `"remoteWrite": true` in the shelf file (`init ... --remote-write`), or for one run `./shelf.sh native FILE --remote-write` (also `SHELF_REMOTE_WRITE=1`, or `=0` to force it off). Behind a reverse proxy everything looks like the proxy; Shelf treats a request carrying forwarded headers as remote, so this stays safe but nothing is "local" through it.
@@ -246,7 +246,7 @@ arrow in the top bar rescans on demand (Shift-click re-reads every file's metada
   starts at the top.
 - **Search** (press `/`) matches title, author, series, file name, path and tag names. It stays where you are: inside a
   folder it searches that folder and everything below it, in a reading list or "recently read" only those books, and in
-  all books it keeps your tag and format filters. A line under the title says so and offers **Search the whole library**.
+  all books it keeps your tag and format filters. Inside a folder or list a line under the title says so and offers **Search the whole library** (at the top of the library there is nothing wider, so no line).
   Going to another place from the sidebar empties the box.
 - **Reading lists** keep a manual order; drag cards to reorder. "Open list with…" in a list's header
   sends the whole list, in order, to one of your programs. To fill a list: type in the field at the top of its
@@ -288,6 +288,12 @@ arrow in the top bar rescans on demand (Shift-click re-reads every file's metada
   a folder can't go into itself, and it is refused in read-only mode or while a scan runs. A book keeps its
   identity (tags, lists, progress, bookmarks, covers stay). Moving and making folders are only for the computer
   Shelf runs on unless remote writing is switched on (see "Who may change files").
+- **New folder**: the button next to the ⋯ in the header makes a folder inside the one you are looking at (or at
+  the top of the library). Empty folders show in the sidebar and as cards like any other, so you can move things
+  into them right away.
+- **Drag and drop**: drag books (or the selection) or a folder card onto a folder in the sidebar, onto a folder or
+  series card, or onto "Library root", and they move there (a drop onto a reading list still adds to the list).
+- **Undo**: every move says "Moved N items" with an **Undo** button that puts them back where they came from.
 - **Show in file manager** (book menu, also on folder cards and in a folder's ⋯ menu): opens your file manager with
   the file (or the folder) selected in its place. By default it asks the desktop's file-manager service (Linux),
   `open -R` (Mac) or Explorer (Windows), falling back to opening the folder; under Settings > Library > Files you can
